@@ -3,13 +3,19 @@
 import { getQuestionsByIds, selectQuestions } from "@/data/questions";
 import { createClient } from "@/lib/supabase/server";
 import { generateChallengeCode } from "@/lib/challengeCode";
-import type { Json } from "@/types/database";
+import type { Database, Json } from "@/types/database";
 import type { GameConfig, GameResults } from "@/types/trivia";
 import type { UniverseId } from "@/types/universe";
 
+export type ChallengePlayerIdentity = {
+  guestToken?: string;
+  displayName?: string;
+};
+
 export type ChallengeRunView = {
   id: string;
-  user_id: string;
+  user_id: string | null;
+  guest_token: string | null;
   display_name: string;
   score: number;
   correct_count: number;
@@ -19,13 +25,27 @@ export type ChallengeRunView = {
   finished_at: string;
 };
 
-export async function createChallengeAction(config: GameConfig) {
+function cleanName(name?: string) {
+  const cleaned = (name ?? "").trim().slice(0, 24);
+  return cleaned || "Player";
+}
+
+export async function createChallengeAction(
+  config: GameConfig,
+  identity?: ChallengePlayerIdentity,
+) {
   try {
     const supabase = await createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return { error: "Sign in required." as const };
+
+    const guestToken = identity?.guestToken?.trim();
+    const displayName = cleanName(identity?.displayName);
+
+    if (!user && (!guestToken || guestToken.length < 16)) {
+      return { error: "Guest identity missing. Refresh and try again." as const };
+    }
 
     const length =
       config.questionLength === "endless" ? 10 : config.questionLength;
@@ -42,16 +62,21 @@ export async function createChallengeAction(config: GameConfig) {
     }
 
     const code = generateChallengeCode();
+    const insertRow: Database["public"]["Tables"]["challenges"]["Insert"] = {
+      code,
+      universe: config.universe,
+      config: config as unknown as Json,
+      question_ids: questions.map((q) => q.id),
+      status: "open",
+      host_display_name: displayName,
+      ...(user
+        ? { host_id: user.id }
+        : { host_guest_token: guestToken! }),
+    };
+
     const { data, error } = await supabase
       .from("challenges")
-      .insert({
-        code,
-        host_id: user.id,
-        universe: config.universe,
-        config: config as unknown as Json,
-        question_ids: questions.map((q) => q.id),
-        status: "open",
-      })
+      .insert(insertRow)
       .select("code")
       .single();
 
@@ -80,27 +105,33 @@ export async function getChallengeAction(code: string) {
     const { data: runsRaw } = await supabase
       .from("challenge_runs")
       .select(
-        "id, user_id, score, correct_count, total_answered, streak_best, avg_response_ms, finished_at",
+        "id, user_id, guest_token, display_name, score, correct_count, total_answered, streak_best, avg_response_ms, finished_at",
       )
       .eq("challenge_id", challenge.id);
 
     const userIds = [
       challenge.host_id,
       ...(runsRaw ?? []).map((r) => r.user_id),
-    ];
-    const uniqueIds = [...new Set(userIds)];
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id, display_name")
-      .in("id", uniqueIds);
+    ].filter((id): id is string => Boolean(id));
 
-    const nameById = new Map(
-      (profiles ?? []).map((p) => [p.id, p.display_name]),
-    );
+    const uniqueIds = [...new Set(userIds)];
+    const nameById = new Map<string, string>();
+    if (uniqueIds.length) {
+      const { data: profiles } = await supabase
+        .from("profiles")
+        .select("id, display_name")
+        .in("id", uniqueIds);
+      for (const p of profiles ?? []) {
+        nameById.set(p.id, p.display_name);
+      }
+    }
 
     const runs: ChallengeRunView[] = (runsRaw ?? []).map((r) => ({
       ...r,
-      display_name: nameById.get(r.user_id) ?? "Player",
+      display_name:
+        r.display_name ||
+        (r.user_id ? nameById.get(r.user_id) : undefined) ||
+        "Player",
     }));
 
     const config = challenge.config as unknown as GameConfig;
@@ -109,12 +140,17 @@ export async function getChallengeAction(code: string) {
       challenge.universe as UniverseId,
     );
 
+    const hostName =
+      challenge.host_display_name ||
+      (challenge.host_id ? nameById.get(challenge.host_id) : undefined) ||
+      "Host";
+
     return {
       challenge: {
         id: challenge.id,
         code: challenge.code,
         host_id: challenge.host_id,
-        host_name: nameById.get(challenge.host_id) ?? "Host",
+        host_name: hostName,
         universe: challenge.universe as UniverseId,
         status: challenge.status,
         expires_at: challenge.expires_at,
@@ -134,13 +170,20 @@ export async function getChallengeAction(code: string) {
 export async function submitChallengeRunAction(
   code: string,
   results: GameResults,
+  identity?: ChallengePlayerIdentity,
 ) {
   try {
     const supabase = await createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return { error: "Sign in required." as const };
+
+    const guestToken = identity?.guestToken?.trim();
+    const displayName = cleanName(identity?.displayName);
+
+    if (!user && (!guestToken || guestToken.length < 16)) {
+      return { error: "Guest identity missing. Refresh and try again." as const };
+    }
 
     const { data: challenge, error: challengeError } = await supabase
       .from("challenges")
@@ -161,16 +204,23 @@ export async function submitChallengeRunAction(
       return { error: "This challenge has expired." as const };
     }
 
-    const { error: insertError } = await supabase.from("challenge_runs").insert({
+    const insertRow: Database["public"]["Tables"]["challenge_runs"]["Insert"] = {
       challenge_id: challenge.id,
-      user_id: user.id,
+      display_name: displayName,
       score: results.score,
       correct_count: results.correctCount,
       total_answered: results.totalAnswered,
       streak_best: results.streakBest,
       avg_response_ms: results.avgResponseMs,
       answers: results.answers as unknown as Json,
-    });
+      ...(user
+        ? { user_id: user.id }
+        : { guest_token: guestToken! }),
+    };
+
+    const { error: insertError } = await supabase
+      .from("challenge_runs")
+      .insert(insertRow);
 
     if (insertError) {
       if (insertError.code === "23505") {
@@ -277,6 +327,7 @@ export async function getLeaderboardAction(universe?: UniverseId) {
     >();
 
     for (const run of runs ?? []) {
+      if (!run.user_id) continue;
       const meta = challengeMeta.get(run.challenge_id);
       if (!meta) continue;
       if (universe && meta.universe !== universe) continue;

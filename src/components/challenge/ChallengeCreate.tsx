@@ -11,22 +11,30 @@ import { SiteHeader } from "@/components/layout/SiteHeader";
 import { Card } from "@/components/ui/Card";
 import { ParticleField } from "@/components/ui/ParticleField";
 import { createChallengeAction } from "@/lib/actions/challenges";
+import {
+  getGuestDisplayName,
+  getOrCreateGuestToken,
+  normalizeDisplayName,
+  setGuestDisplayName,
+} from "@/lib/guestIdentity";
 import type { GameConfig } from "@/types/trivia";
 import type { UniverseId } from "@/types/universe";
 import { UNIVERSE_THEMES } from "@/types/universe";
 
 export function ChallengeCreate() {
   const router = useRouter();
-  const { configured, loading, user } = useAuth();
+  const { configured, profile } = useAuth();
   const [universe, setUniverse] = useState<UniverseId | null>(null);
+  const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!loading && configured && !user) {
-      router.replace("/auth?next=/challenge/new");
-    }
-  }, [loading, configured, user, router]);
+    const saved = getGuestDisplayName();
+    if (saved) setDisplayName(saved);
+    else if (profile?.display_name) setDisplayName(profile.display_name);
+    getOrCreateGuestToken();
+  }, [profile?.display_name]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -42,6 +50,8 @@ export function ChallengeCreate() {
   }, [universe]);
 
   const onStart = async (config: GameConfig) => {
+    const name = normalizeDisplayName(displayName);
+    setGuestDisplayName(name);
     setBusy(true);
     setError(null);
     const challengeConfig: GameConfig = {
@@ -49,7 +59,10 @@ export function ChallengeCreate() {
       questionLength:
         config.questionLength === "endless" ? 10 : config.questionLength,
     };
-    const result = await createChallengeAction(challengeConfig);
+    const result = await createChallengeAction(challengeConfig, {
+      guestToken: getOrCreateGuestToken(),
+      displayName: name,
+    });
     setBusy(false);
     if ("error" in result && result.error) {
       setError(result.error);
@@ -77,14 +90,6 @@ export function ChallengeCreate() {
     );
   }
 
-  if (loading || !user) {
-    return (
-      <Shell>
-        <p className="text-center text-sm text-white/50">Checking account…</p>
-      </Shell>
-    );
-  }
-
   return (
     <Shell>
       {!universe ? (
@@ -94,8 +99,20 @@ export function ChallengeCreate() {
           className="relative z-10"
         >
           <p className="mb-2 text-center text-[11px] font-semibold uppercase tracking-[0.4em] text-[#FFD700]/80">
-            Friend challenge
+            Friend challenge · no account needed
           </p>
+          <div className="mx-auto mb-8 max-w-md px-4">
+            <label className="mb-2 block text-center text-xs uppercase tracking-[0.25em] text-white/45">
+              Your name
+            </label>
+            <input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder="Player"
+              maxLength={24}
+              className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-center text-sm text-white outline-none focus:border-white/30"
+            />
+          </div>
           <UniverseSelect onSelect={setUniverse} />
         </motion.div>
       ) : (

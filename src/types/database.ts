@@ -34,7 +34,9 @@ export type Database = {
         Row: {
           id: string;
           code: string;
-          host_id: string;
+          host_id: string | null;
+          host_guest_token: string | null;
+          host_display_name: string | null;
           universe: "marvel" | "dc";
           config: Json;
           question_ids: string[];
@@ -45,7 +47,9 @@ export type Database = {
         Insert: {
           id?: string;
           code: string;
-          host_id: string;
+          host_id?: string | null;
+          host_guest_token?: string | null;
+          host_display_name?: string | null;
           universe: "marvel" | "dc";
           config: Json;
           question_ids: string[];
@@ -56,7 +60,9 @@ export type Database = {
         Update: {
           id?: string;
           code?: string;
-          host_id?: string;
+          host_id?: string | null;
+          host_guest_token?: string | null;
+          host_display_name?: string | null;
           universe?: "marvel" | "dc";
           config?: Json;
           question_ids?: string[];
@@ -78,7 +84,9 @@ export type Database = {
         Row: {
           id: string;
           challenge_id: string;
-          user_id: string;
+          user_id: string | null;
+          guest_token: string | null;
+          display_name: string;
           score: number;
           correct_count: number;
           total_answered: number;
@@ -90,7 +98,9 @@ export type Database = {
         Insert: {
           id?: string;
           challenge_id: string;
-          user_id: string;
+          user_id?: string | null;
+          guest_token?: string | null;
+          display_name?: string;
           score?: number;
           correct_count?: number;
           total_answered?: number;
@@ -102,7 +112,9 @@ export type Database = {
         Update: {
           id?: string;
           challenge_id?: string;
-          user_id?: string;
+          user_id?: string | null;
+          guest_token?: string | null;
+          display_name?: string;
           score?: number;
           correct_count?: number;
           total_answered?: number;

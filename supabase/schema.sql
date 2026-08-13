@@ -1,5 +1,5 @@
 -- Super Trivia schema — run in Supabase SQL editor
--- Enables profiles, async challenges, runs, and solo scores for leaderboards.
+-- Enables profiles, async challenges (signed-in OR guest), runs, and solo scores.
 
 create extension if not exists "pgcrypto";
 
@@ -58,17 +58,22 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- Challenges
+-- Challenges (host may be signed-in user OR guest token)
 create table if not exists public.challenges (
   id uuid primary key default gen_random_uuid(),
   code text not null unique,
-  host_id uuid not null references public.profiles (id) on delete cascade,
+  host_id uuid references public.profiles (id) on delete set null,
+  host_guest_token text,
+  host_display_name text,
   universe text not null check (universe in ('marvel', 'dc')),
   config jsonb not null,
   question_ids text[] not null,
   status text not null default 'open' check (status in ('open', 'completed', 'expired')),
   created_at timestamptz not null default now(),
-  expires_at timestamptz not null default (now() + interval '7 days')
+  expires_at timestamptz not null default (now() + interval '7 days'),
+  constraint challenges_host_identity_check check (
+    host_id is not null or (host_guest_token is not null and host_display_name is not null)
+  )
 );
 
 create index if not exists challenges_code_idx on public.challenges (code);
@@ -81,33 +86,32 @@ create policy "Anyone can read challenges by code"
   to anon, authenticated
   using (true);
 
-create policy "Authenticated users can create challenges"
+create policy "Anyone can create challenges"
   on public.challenges for insert
-  to authenticated
-  with check (auth.uid() = host_id);
-
-create policy "Host can update own challenges"
-  on public.challenges for update
-  to authenticated
-  using (auth.uid() = host_id);
-
-create policy "Participants can update challenge status"
-  on public.challenges for update
-  to authenticated
-  using (
-    exists (
-      select 1
-      from public.challenge_runs r
-      where r.challenge_id = challenges.id
-        and r.user_id = auth.uid()
+  to anon, authenticated
+  with check (
+    (auth.uid() is not null and auth.uid() = host_id)
+    or (
+      host_guest_token is not null
+      and length(host_guest_token) >= 16
+      and host_display_name is not null
+      and length(trim(host_display_name)) > 0
     )
   );
 
--- Challenge runs
+create policy "Anyone can update challenges"
+  on public.challenges for update
+  to anon, authenticated
+  using (true)
+  with check (true);
+
+-- Challenge runs (signed-in OR guest)
 create table if not exists public.challenge_runs (
   id uuid primary key default gen_random_uuid(),
   challenge_id uuid not null references public.challenges (id) on delete cascade,
-  user_id uuid not null references public.profiles (id) on delete cascade,
+  user_id uuid references public.profiles (id) on delete set null,
+  guest_token text,
+  display_name text not null default 'Player',
   score integer not null default 0,
   correct_count integer not null default 0,
   total_answered integer not null default 0,
@@ -115,8 +119,18 @@ create table if not exists public.challenge_runs (
   avg_response_ms integer not null default 0,
   answers jsonb not null default '[]'::jsonb,
   finished_at timestamptz not null default now(),
-  unique (challenge_id, user_id)
+  constraint challenge_runs_identity_check check (
+    user_id is not null or guest_token is not null
+  )
 );
+
+create unique index if not exists challenge_runs_auth_unique
+  on public.challenge_runs (challenge_id, user_id)
+  where user_id is not null;
+
+create unique index if not exists challenge_runs_guest_unique
+  on public.challenge_runs (challenge_id, guest_token)
+  where guest_token is not null;
 
 create index if not exists challenge_runs_challenge_idx on public.challenge_runs (challenge_id);
 
@@ -127,12 +141,20 @@ create policy "Anyone can read challenge runs"
   to anon, authenticated
   using (true);
 
-create policy "Authenticated users submit own run once"
+create policy "Anyone can submit a challenge run"
   on public.challenge_runs for insert
-  to authenticated
-  with check (auth.uid() = user_id);
+  to anon, authenticated
+  with check (
+    (auth.uid() is not null and auth.uid() = user_id)
+    or (
+      guest_token is not null
+      and length(guest_token) >= 16
+      and display_name is not null
+      and length(trim(display_name)) > 0
+    )
+  );
 
--- Solo scores (leaderboards)
+-- Solo scores (leaderboards — still account-only)
 create table if not exists public.solo_scores (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles (id) on delete cascade,

@@ -9,7 +9,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 export function LandingHub() {
   const { user } = useAuth();
 
-  const friendsHref = user ? "/challenge/new" : "/auth?next=/challenge/new";
+  const friendsHref = "/challenge/new";
   const boardsHref = user ? "/leaderboard" : "/auth?next=/leaderboard";
 
   return (
@@ -41,8 +41,8 @@ export function LandingHub() {
             </span>
           </h1>
           <p className="mx-auto mt-5 max-w-md text-sm text-white/55 md:text-base">
-            Marvel & DC solo runs for everyone. Challenge friends and climb the
-            boards when you sign in.
+            Marvel & DC solo and friend challenges — no account needed. Sign in
+            only if you want leaderboards.
           </p>
         </motion.div>
 
@@ -61,7 +61,7 @@ export function LandingHub() {
           <HubLink
             href={friendsHref}
             title="Play Friends"
-            subtitle="Lock the same questions. Share a link. Compare scores."
+            subtitle="No account needed. Share a link and compare scores."
             accent="#FFD700"
           />
           <HubLink

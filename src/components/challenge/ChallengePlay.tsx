@@ -19,6 +19,12 @@ import {
   submitChallengeRunAction,
   type ChallengeRunView,
 } from "@/lib/actions/challenges";
+import {
+  getGuestDisplayName,
+  getOrCreateGuestToken,
+  normalizeDisplayName,
+  setGuestDisplayName,
+} from "@/lib/guestIdentity";
 import type { GameConfig, TriviaQuestion } from "@/types/trivia";
 import type { UniverseId } from "@/types/universe";
 import { UNIVERSE_THEMES } from "@/types/universe";
@@ -26,7 +32,7 @@ import { UNIVERSE_THEMES } from "@/types/universe";
 type ChallengePayload = {
   id: string;
   code: string;
-  host_id: string;
+  host_id: string | null;
   host_name: string;
   universe: UniverseId;
   status: string;
@@ -39,13 +45,27 @@ type ChallengePayload = {
 
 type View = "lobby" | "playing" | "waiting" | "results" | "error";
 
+function findMyRun(
+  runs: ChallengeRunView[],
+  userId: string | undefined,
+  guestToken: string,
+) {
+  if (userId) {
+    const byUser = runs.find((r) => r.user_id === userId);
+    if (byUser) return byUser;
+  }
+  return runs.find((r) => r.guest_token === guestToken);
+}
+
 export function ChallengePlay({ code }: { code: string }) {
-  const { configured, loading, user } = useAuth();
+  const { configured, user, profile } = useAuth();
   const [challenge, setChallenge] = useState<ChallengePayload | null>(null);
   const [view, setView] = useState<View>("lobby");
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [guestToken, setGuestToken] = useState("");
 
   const {
     state,
@@ -59,6 +79,13 @@ export function ChallengePlay({ code }: { code: string }) {
     useJarvisHint,
     timerSeconds,
   } = useTriviaGame();
+
+  useEffect(() => {
+    setGuestToken(getOrCreateGuestToken());
+    const saved = getGuestDisplayName();
+    if (saved) setDisplayName(saved);
+    else if (profile?.display_name) setDisplayName(profile.display_name);
+  }, [profile?.display_name]);
 
   const refresh = useCallback(async () => {
     const res = await getChallengeAction(code);
@@ -88,15 +115,15 @@ export function ChallengePlay({ code }: { code: string }) {
   }, [challenge]);
 
   useEffect(() => {
-    if (!challenge || view === "playing") return;
+    if (!challenge || view === "playing" || !guestToken) return;
     if (challenge.runs.length >= 2 || challenge.status === "completed") {
       setView("results");
       return;
     }
-    if (user && challenge.runs.some((r) => r.user_id === user.id)) {
+    if (findMyRun(challenge.runs, user?.id, guestToken)) {
       setView("waiting");
     }
-  }, [challenge, user, view]);
+  }, [challenge, user, view, guestToken]);
 
   useEffect(() => {
     if (view !== "waiting") return;
@@ -111,8 +138,13 @@ export function ChallengePlay({ code }: { code: string }) {
     if (view !== "playing") return;
 
     setSubmitting(true);
+    const name = normalizeDisplayName(displayName);
+    setGuestDisplayName(name);
     void (async () => {
-      const res = await submitChallengeRunAction(code, results);
+      const res = await submitChallengeRunAction(code, results, {
+        guestToken: guestToken || getOrCreateGuestToken(),
+        displayName: name,
+      });
       if ("error" in res && res.error) {
         setError(res.error);
         setView("error");
@@ -127,15 +159,25 @@ export function ChallengePlay({ code }: { code: string }) {
       }
       setSubmitting(false);
     })();
-  }, [state.phase, results, challenge, code, refresh, submitting, view]);
+  }, [
+    state.phase,
+    results,
+    challenge,
+    code,
+    refresh,
+    submitting,
+    view,
+    displayName,
+    guestToken,
+  ]);
 
   const theme = challenge
     ? UNIVERSE_THEMES[challenge.universe]
     : UNIVERSE_THEMES.marvel;
 
   const myRun =
-    user && challenge
-      ? challenge.runs.find((r) => r.user_id === user.id)
+    challenge && guestToken
+      ? findMyRun(challenge.runs, user?.id, guestToken)
       : undefined;
 
   const shareUrl =
@@ -149,6 +191,9 @@ export function ChallengePlay({ code }: { code: string }) {
       setView("error");
       return;
     }
+    const name = normalizeDisplayName(displayName);
+    setGuestDisplayName(name);
+    setDisplayName(name);
     startFixedGame(challenge.config, challenge.questions);
     setView("playing");
   };
@@ -218,6 +263,7 @@ export function ChallengePlay({ code }: { code: string }) {
                   Hosted by {challenge.host_name} · {challenge.question_ids.length}{" "}
                   locked questions
                 </p>
+                <p className="mt-1 text-xs text-white/35">No account needed</p>
               </div>
 
               <div className="flex gap-2">
@@ -236,19 +282,6 @@ export function ChallengePlay({ code }: { code: string }) {
                 <p className="text-sm text-white/60">
                   Configure Supabase to play challenges.
                 </p>
-              ) : loading ? (
-                <p className="text-sm text-white/50">Checking account…</p>
-              ) : !user ? (
-                <div className="space-y-3 text-center">
-                  <p className="text-sm text-white/60">
-                    Sign in to play this locked question set and submit your run.
-                  </p>
-                  <Link href={`/auth?next=/challenge/${code}`}>
-                    <Button glow className="btn-universe w-full">
-                      Sign in to play
-                    </Button>
-                  </Link>
-                </div>
               ) : myRun ? (
                 <p className="text-center text-sm text-white/60">
                   You already finished. Waiting for your opponent…
@@ -258,14 +291,23 @@ export function ChallengePlay({ code }: { code: string }) {
                   This challenge has expired.
                 </p>
               ) : (
-                <Button
-                  glow
-                  className="btn-universe w-full"
-                  onClick={startPlay}
-                  disabled={challenge.questions.length === 0}
-                >
-                  Play challenge
-                </Button>
+                <div className="space-y-3">
+                  <input
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Your name"
+                    maxLength={24}
+                    className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white outline-none focus:border-white/30"
+                  />
+                  <Button
+                    glow
+                    className="btn-universe w-full"
+                    onClick={startPlay}
+                    disabled={challenge.questions.length === 0}
+                  >
+                    Play challenge
+                  </Button>
+                </div>
               )}
 
               {challenge.runs.length > 0 ? (
