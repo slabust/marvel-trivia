@@ -1,0 +1,156 @@
+@import "tailwindcss";
+
+:root {
+  --marvel-crimson: #e62429;
+  --stark-gold: #ffd700;
+  --vibranium-purple: #8a2be2;
+  --dc-blue: #0476f2;
+  --dc-yellow: #fecb00;
+  --obsidian: #0b0e14;
+  --slate-panel: #121824;
+  --background: #0b0e14;
+  --foreground: #f4f7ff;
+  --universe-primary: #e62429;
+  --universe-accent: #ffd700;
+  --universe-tertiary: #8a2be2;
+  --universe-glow: rgba(230, 36, 41, 0.25);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: "Montserrat", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  background: radial-gradient(
+      1200px 600px at 50% -10%,
+      color-mix(in srgb, var(--universe-primary) 18%, transparent),
+      transparent 55%
+    ),
+    radial-gradient(
+      900px 500px at 100% 20%,
+      color-mix(in srgb, var(--universe-tertiary) 12%, transparent),
+      transparent 50%
+    ),
+    radial-gradient(
+      700px 400px at 0% 80%,
+      color-mix(in srgb, var(--universe-accent) 8%, transparent),
+      transparent 45%
+    ),
+    var(--obsidian);
+  color: var(--foreground);
+  font-family: "Montserrat", "Segoe UI", sans-serif;
+  transition: background 0.45s ease;
+}
+
+.brand-title {
+  text-shadow: 0 0 40px
+    color-mix(in srgb, var(--universe-primary) 35%, transparent);
+  letter-spacing: 0.04em;
+}
+
+.glass-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(18, 24, 36, 0.82),
+    rgba(11, 14, 20, 0.72)
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.hud-grid {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  opacity: 0.22;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(circle at center, black 35%, transparent 85%);
+}
+
+.hud-vignette {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 40%,
+    rgba(0, 0, 0, 0.55) 100%
+  );
+}
+
+.assemble-glow {
+  animation: assemble-pulse 2.2s ease-in-out infinite;
+}
+
+.btn-universe {
+  background-image: linear-gradient(
+    90deg,
+    var(--universe-primary),
+    color-mix(in srgb, var(--universe-primary) 65%, black)
+  ) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--universe-primary) 60%,
+    white
+  ) !important;
+  box-shadow: 0 0 24px
+    color-mix(in srgb, var(--universe-primary) 35%, transparent) !important;
+}
+
+.marvel-flip-page {
+  transform-style: preserve-3d;
+}
+
+.marvel-page-face {
+  backface-visibility: hidden;
+}
+
+.marvel-metal-slab {
+  background: #0c0d10;
+}
+
+@keyframes assemble-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 18px
+      color-mix(in srgb, var(--universe-primary) 35%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 34px color-mix(in srgb, var(--universe-primary) 65%, transparent),
+      0 0 60px color-mix(in srgb, var(--universe-accent) 20%, transparent);
+  }
+}
+
+::selection {
+  background: color-mix(in srgb, var(--universe-primary) 45%, transparent);
+  color: white;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+}
