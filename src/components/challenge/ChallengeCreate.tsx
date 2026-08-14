@@ -1,14 +1,12 @@
 "use client";
 
 import { motion } from "framer-motion";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { SetupScreen } from "@/components/game/SetupScreen";
 import { UniverseSelect } from "@/components/game/UniverseSelect";
 import { SiteHeader } from "@/components/layout/SiteHeader";
-import { Card } from "@/components/ui/Card";
 import { ParticleField } from "@/components/ui/ParticleField";
 import { createChallengeAction } from "@/lib/actions/challenges";
 import {
@@ -17,6 +15,7 @@ import {
   normalizeDisplayName,
   setGuestDisplayName,
 } from "@/lib/guestIdentity";
+import { buildLocalChallenge } from "@/lib/localChallenge";
 import type { GameConfig } from "@/types/trivia";
 import type { UniverseId } from "@/types/universe";
 import { UNIVERSE_THEMES } from "@/types/universe";
@@ -28,6 +27,7 @@ export function ChallengeCreate() {
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [modeNote, setModeNote] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = getGuestDisplayName();
@@ -49,46 +49,57 @@ export function ChallengeCreate() {
     root.style.setProperty("--universe-tertiary", t.tertiary);
   }, [universe]);
 
+  const startLocal = (challengeConfig: GameConfig) => {
+    const local = buildLocalChallenge(challengeConfig);
+    if ("error" in local) {
+      setError(local.error);
+      return false;
+    }
+    setModeNote(
+      configured
+        ? "Supabase failed — using link-only challenge."
+        : "Link-only challenge (no Supabase).",
+    );
+    router.push(`/challenge/local/${local.token}`);
+    return true;
+  };
+
   const onStart = async (config: GameConfig) => {
     const name = normalizeDisplayName(displayName);
     setGuestDisplayName(name);
     setBusy(true);
     setError(null);
+    setModeNote(null);
     const challengeConfig: GameConfig = {
       ...config,
       questionLength:
         config.questionLength === "endless" ? 10 : config.questionLength,
     };
+
+    if (!configured) {
+      startLocal(challengeConfig);
+      setBusy(false);
+      return;
+    }
+
     const result = await createChallengeAction(challengeConfig, {
       guestToken: getOrCreateGuestToken(),
       displayName: name,
     });
-    setBusy(false);
-    if ("error" in result && result.error) {
-      setError(result.error);
+
+    if ("code" in result && result.code) {
+      setBusy(false);
+      router.push(`/challenge/${result.code}`);
       return;
     }
-    if ("code" in result && result.code) {
-      router.push(`/challenge/${result.code}`);
+
+    // Fallback for testing when Supabase/env/schema is broken
+    const ok = startLocal(challengeConfig);
+    setBusy(false);
+    if (!ok && "error" in result && result.error) {
+      setError(result.error);
     }
   };
-
-  if (!configured) {
-    return (
-      <Shell>
-        <Card className="mx-auto max-w-lg space-y-3 text-sm text-white/70">
-          <p>Friend challenges need Supabase configured.</p>
-          <p>
-            Add env keys from <code className="text-[#FFD700]">.env.example</code>{" "}
-            and run <code className="text-[#FFD700]">supabase/schema.sql</code>.
-          </p>
-          <Link href="/" className="text-[#FFD700] underline">
-            Back home
-          </Link>
-        </Card>
-      </Shell>
-    );
-  }
 
   return (
     <Shell>
@@ -100,6 +111,11 @@ export function ChallengeCreate() {
         >
           <p className="mb-2 text-center text-[11px] font-semibold uppercase tracking-[0.4em] text-[#FFD700]/80">
             Friend challenge · no account needed
+          </p>
+          <p className="mx-auto mb-6 max-w-md px-4 text-center text-xs text-white/40">
+            {configured
+              ? "Uses Supabase when available, otherwise a shareable link."
+              : "Supabase not configured — challenges still work via share link."}
           </p>
           <div className="mx-auto mb-8 max-w-md px-4">
             <label className="mb-2 block text-center text-xs uppercase tracking-[0.25em] text-white/45">
@@ -123,6 +139,9 @@ export function ChallengeCreate() {
         >
           {error ? (
             <p className="mb-4 text-center text-sm text-[#ff6b6f]">{error}</p>
+          ) : null}
+          {modeNote ? (
+            <p className="mb-4 text-center text-sm text-white/50">{modeNote}</p>
           ) : null}
           {busy ? (
             <p className="mb-4 text-center text-sm text-white/50">
